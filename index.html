@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Brick Breaker 8-Bit Edition - Muteismyname</title>
+    <style>
+        body { background: #000; color: #00ff41; display: flex; flex-direction: column; align-items: center; font-family: 'Courier New', monospace; margin: 0; overflow: hidden; touch-action: none; }
+        .header { font-size: 1.2rem; margin: 10px 0; font-weight: bold; text-shadow: 0 0 10px #00ff41; width: 350px; text-align: center; }
+        #game-outer { position: relative; border: 4px solid #00ff41; background: #000; width: 350px; height: 450px; }
+        canvas { display: block; width: 100%; height: 100%; }
+        #footer-sig { width: 350px; display: flex; justify-content: flex-end; align-items: center; gap: 10px; margin-top: 10px; height: 30px; }
+        #signature-text { color: #00ff41; font-size: 0.8rem; display: none; text-shadow: 0 0 5px #00ff41; }
+        #btn-sig { background: #00ff41; color: #000; border: none; border-radius: 50%; width: 24px; height: 24px; font-weight: bold; cursor: pointer; }
+        .overlay { position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.95); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 100; }
+        .btn-ui { padding: 12px 20px; font-size: 1rem; background: #00ff41; color: #000; border: none; cursor: pointer; font-weight: bold; border-radius: 5px; margin: 8px; width: 220px; box-shadow: 0 4px 0 #008f11; }
+        .lvl-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 15px 0; max-height: 250px; overflow-y: auto; padding: 5px; }
+        .btn-lvl { width: 60px; height: 60px; background: #111; color: #00ff41; border: 2px solid #00ff41; font-size: 1.1rem; font-weight: bold; }
+        #msg-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; z-index: 10; }
+        #countdown-text { font-size: 5rem; color: #fff; text-shadow: 0 0 20px #00ff41; display: none; }
+        #speed-text { color: #ff004d; font-weight: bold; display: none; text-shadow: 0 0 8px #ff004d; }
+    </style>
+</head>
+<body>
+    <div class="header">PUNTOS: <span id="score">0</span></div>
+
+    <div id="game-outer">
+        <div id="msg-layer">
+            <div id="speed-text">¡VELOCIDAD +5%!</div>
+            <div id="countdown-text">3</div>
+        </div>
+        <canvas id="canvas"></canvas>
+
+        <div id="menu-main" class="overlay">
+            <h1>BRICK BREAKER</h1>
+            <button class="btn-ui" onclick="showLevels()">MODO NIVELES</button>
+            <button class="btn-ui" onclick="prepareGame('infinite')">MODO INFINITO</button>
+            <button class="btn-ui" style="background:#111; color:#00ff41;" onclick="showRecords()">RECORDS</button>
+        </div>
+        <div id="menu-levels" class="overlay" style="display:none">
+            <h2>NIVELES</h2>
+            <div class="lvl-grid" id="lvl-container"></div>
+            <button class="btn-ui" onclick="showScreen('menu-main')">VOLVER</button>
+        </div>
+        <div id="menu-ready" class="overlay" style="display:none">
+            <h2 id="ready-text">LISTO?</h2>
+            <button class="btn-ui" style="height:80px;" onclick="startGame()">TAP PARA EMPEZAR</button>
+        </div>
+        <div id="menu-records" class="overlay" style="display:none">
+            <h2>TOP RECORDS</h2>
+            <div id="rec-list" style="margin-bottom:15px;"></div>
+            <button class="btn-ui" onclick="showScreen('menu-main')">VOLVER</button>
+        </div>
+        <div id="menu-end" class="overlay" style="display:none">
+            <h1 id="end-title">GAME OVER</h1>
+            <button class="btn-ui" onclick="startGame()">REINTENTAR</button>
+            <button class="btn-ui" onclick="showScreen('menu-main')">INICIO</button>
+        </div>
+    </div>
+
+    <div id="footer-sig">
+        <span id="signature-text">Creado por: Muteismyname</span>
+        <button id="btn-sig" onclick="showSignature()">?</button>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("canvas"), ctx = canvas.getContext("2d");
+        const W = 350, H = 450; canvas.width = W; canvas.height = H;
+        let ball, paddle, bricks, score, gameRunning = false, gameMode = '', currentLvl = 1, isPaused = false;
+        let audioCtx, musicInterval, currentTempo = 200, totalInitialBricks = 0;
+        const rowColors = ["#FF004D", "#FFA300", "#FFEC27", "#00E436", "#29ADFF", "#83769C"];
+        
+        // Melodías 8-bit extendidas (16 pasos cada una)
+        const playlist = [
+            [261, 392, 261, 523, 494, 392, 349, 392, 261, 392, 261, 523, 440, 349, 329, 261],
+            [440, 330, 440, 523, 440, 330, 440, 392, 349, 261, 349, 440, 392, 329, 261, 196],
+            [330, 415, 494, 659, 494, 415, 330, 392, 349, 261, 349, 440, 392, 329, 261, 220],
+            [196, 261, 329, 392, 440, 349, 261, 196, 261, 329, 392, 523, 494, 392, 329, 261],
+            [293, 440, 587, 440, 349, 293, 349, 392, 261, 329, 392, 523, 440, 392, 349, 329],
+            [349, 523, 659, 523, 440, 349, 440, 392, 329, 392, 523, 440, 349, 329, 261, 349],
+            [220, 330, 440, 523, 659, 523, 440, 330, 220, 261, 330, 440, 392, 330, 261, 220],
+            [392, 523, 494, 392, 349, 392, 329, 261, 392, 523, 659, 523, 440, 349, 329, 261],
+            [261, 311, 392, 466, 523, 466, 392, 311, 261, 311, 392, 466, 392, 311, 233, 261],
+            [440, 554, 659, 880, 659, 554, 440, 330, 440, 554, 659, 554, 440, 392, 330, 220]
+        ];
+        let activeTrack = [];
+
+        function showSignature() {
+            const txt = document.getElementById('signature-text');
+            txt.style.display = 'inline-block';
+            setTimeout(() => { txt.style.display = 'none'; }, 3000);
+        }
+
+        function playTone(freq, dur, vol=0.1) {
+            if(!audioCtx) return;
+            const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+            o.type = 'square'; // Sonido 8-bit clásico
+            o.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            g.gain.setValueAtTime(vol, audioCtx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + dur);
+            o.connect(g); g.connect(audioCtx.destination);
+            o.start(); o.stop(audioCtx.currentTime + dur);
+        }
+
+        function changeTrack() {
+            activeTrack = playlist[Math.floor(Math.random() * playlist.length)];
+        }
+
+        function startMusicCycle() {
+            if(musicInterval) clearInterval(musicInterval);
+            let i = 0;
+            musicInterval = setInterval(() => {
+                if(gameRunning && !isPaused) {
+                    playTone(activeTrack[i], 0.2); // Notas un poco más largas para fluidez
+                    i = (i + 1) % activeTrack.length;
+                }
+            }, currentTempo);
+        }
+
+        function updateMusicTempo(activeCount) {
+            if(totalInitialBricks === 0) return;
+            let percent = (activeCount / totalInitialBricks) * 100;
+            // El tempo base es 200ms, acelera hasta 100ms
+            let newTempo = percent < 25 ? 110 : (percent < 50 ? 150 : 200);
+            if(newTempo !== currentTempo) {
+                currentTempo = newTempo;
+                startMusicCycle();
+            }
+        }
+
+        function showScreen(id) {
+            document.querySelectorAll('.overlay').forEach(m => m.style.display = 'none');
+            document.getElementById(id).style.display = 'flex';
+        }
+
+        function showLevels() {
+            const unlocked = parseInt(localStorage.getItem('bb_unlocked_lvl') || "1");
+            const container = document.getElementById('lvl-container');
+            container.innerHTML = '';
+            for(let i=1; i<=12; i++) {
+                const btn = document.createElement('button');
+                btn.className = `btn-lvl ${i > unlocked ? 'locked' : ''}`;
+                btn.innerText = i > unlocked ? '🔒' : i;
+                btn.onclick = () => { if(i <= unlocked) prepareGame('level', i); };
+                container.appendChild(btn);
+            }
+            showScreen('menu-levels');
+        }
+
+        function createBricks() {
+            bricks = []; totalInitialBricks = 0;
+            for(let c=0; c<7; c++) {
+                bricks[c] = [];
+                for(let r=0; r<8; r++) {
+                    let exist = false;
+                    if(gameMode === 'infinite') exist = (r < 6 && Math.random() > 0.4);
+                    else {
+                        switch(currentLvl) {
+                            case 1: exist = (c === 3 && r === 4); break;
+                            case 2: exist = (r < 3); break;
+                            case 3: exist = (c % 2 === 0 && r < 4); break;
+                            case 4: exist = (r < 5 && c > 0 && c < 6); break;
+                            case 5: exist = (r + c >= 3 && c - r <= 3 && r < 5); break;
+                            case 6: exist = ((c+r) % 2 === 0 && r < 6); break;
+                            case 7: exist = (r === 0 || r === 4 || c === 0 || c === 6); break;
+                            case 8: exist = (r < 6 && (c < 2 || c > 4)); break;
+                            case 9: exist = (r === c || r === 6-c); break;
+                            case 10: exist = (r % 2 === 0 && r < 7); break;
+                            case 11: exist = (r < 7 && c !== 3); break;
+                            case 12: exist = (r < 8); break;
+                        }
+                    }
+                    if(exist) { bricks[c][r] = { x: c*48+10, y: r*22+50, status: 1, color: rowColors[r % 6] }; totalInitialBricks++; }
+                }
+            }
+            if(totalInitialBricks === 0) createBricks();
+        }
+
+        function prepareGame(mode, lvl = 1) {
+            gameMode = mode; currentLvl = lvl;
+            document.getElementById('ready-text').innerText = mode === 'infinite' ? "INFINITO" : "NIVEL " + lvl;
+            showScreen('menu-ready');
+        }
+
+        async function startNextWave() {
+            isPaused = true;
+            document.getElementById('speed-text').style.display = 'block';
+            document.getElementById('countdown-text').style.display = 'block';
+            ball.dx *= 1.05; ball.dy *= 1.05; 
+            changeTrack(); 
+            for(let i=3; i>0; i--) {
+                document.getElementById('countdown-text').innerText = i;
+                playTone(200, 0.1);
+                await new Promise(r => setTimeout(r, 1000));
+            }
+            document.getElementById('speed-text').style.display = 'none';
+            document.getElementById('countdown-text').style.display = 'none';
+            createBricks(); currentTempo = 200; startMusicCycle(); isPaused = false;
+        }
+
+        function startGame() {
+            if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            score = 0; isPaused = false; currentTempo = 200;
+            changeTrack(); 
+            document.getElementById("score").innerText = "0";
+            document.querySelectorAll('.overlay').forEach(m => m.style.display = 'none');
+            ball = { x: W/2, y: H-60, dx: 3.5, dy: -4.5 }; paddle = { x: (W-80)/2 };
+            createBricks(); gameRunning = true; startMusicCycle(); update();
+        }
+
+        function update() {
+            if(!gameRunning) return;
+            ctx.fillStyle = "#000"; ctx.fillRect(0,0,W,H);
+            let activeCount = 0;
+            bricks.forEach(col => col.forEach(b => {
+                if(b && b.status === 1) { ctx.fillStyle = b.color; ctx.fillRect(b.x, b.y, 45, 18); activeCount++; }
+            }));
+            if(!isPaused) updateMusicTempo(activeCount);
+            if(activeCount === 0 && !isPaused) {
+                if(gameMode === 'infinite') { startNextWave(); } 
+                else { 
+                    let unlocked = parseInt(localStorage.getItem('bb_unlocked_lvl') || "1");
+                    if(currentLvl === unlocked && unlocked < 12) localStorage.setItem('bb_unlocked_lvl', unlocked + 1);
+                    endGame("¡GANASTE!"); return; 
+                }
+            }
+            ctx.fillStyle = "#00ff41"; ctx.fillRect(paddle.x, H-25, 80, 12);
+            ctx.beginPath(); ctx.arc(ball.x, ball.y, 7, 0, Math.PI*2); ctx.fillStyle = "#fff"; ctx.fill();
+            if(!isPaused) {
+                bricks.forEach(col => col.forEach(b => {
+                    if(b && b.status === 1 && ball.x > b.x && ball.x < b.x+45 && ball.y > b.y && ball.y < b.y+18) {
+                        ball.dy = -ball.dy; b.status = 0; score += 10;
+                        document.getElementById("score").innerText = score; playTone(800, 0.05);
+                    }
+                }));
+                if(ball.x + ball.dx > W-7 || ball.x + ball.dx < 7) ball.dx = -ball.dx;
+                if(ball.y + ball.dy < 7) ball.dy = -ball.dy;
+                else if(ball.y + ball.dy > H-30) {
+                    if(ball.x > paddle.x && ball.x < paddle.x + 80) { ball.dy = -ball.dy; playTone(400, 0.1); }
+                    else { endGame("GAME OVER"); return; }
+                }
+                ball.x += ball.dx; ball.y += ball.dy;
+            }
+            requestAnimationFrame(update);
+        }
+
+        function endGame(txt) {
+            gameRunning = false; if(musicInterval) clearInterval(musicInterval);
+            let r = JSON.parse(localStorage.getItem('bb_recs') || "[]");
+            r.push(score); r.sort((a,b)=>b-a); localStorage.setItem('bb_recs', JSON.stringify(r.slice(0,3)));
+            document.getElementById("end-title").innerText = txt;
+            showScreen('menu-end');
+            changeTrack(); // Nueva música lista para el reintento
+        }
+
+        function showRecords() {
+            showScreen('menu-records');
+            let r = JSON.parse(localStorage.getItem('bb_recs') || "[]");
+            let h = r.length ? "" : "SIN DATOS";
+            r.forEach((v, i) => h += `<div style="border-bottom:1px solid #004411; padding:5px; width:200px; display:flex; justify-content:space-between"><span>#${i+1}</span><span>${v} PTS</span></div>`);
+            document.getElementById('rec-list').innerHTML = h;
+        }
+
+        canvas.addEventListener("touchmove", (e) => {
+            const rect = canvas.getBoundingClientRect();
+            paddle.x = (e.touches[0].clientX - rect.left) - 40;
+            if(paddle.x < 0) paddle.x = 0; if(paddle.x > W-80) paddle.x = W-80;
+        });
+    </script>
+</body>
+</html>
